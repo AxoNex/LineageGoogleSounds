@@ -1,0 +1,133 @@
+name: Canary
+
+# 每次 push（任意分支）、PR 与手动触发都会构建一次带 release 签名的 Canary。
+# 需要 4 个 secret：ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
+# ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD（由 Init Signing Keys 工作流生成）。
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支只有最新一次构建继续，旧任务自动取消
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  canary:
+    name: Build canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        run: |
+          # 托管 runner 已自带 Android SDK；不使用 android-actions/setup-android，
+          # 因为当前 SDK 仓库已移除 "tools" 包，该 action 会在此步失败。
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under ${SDK}/cmdline-tools"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK}" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "platform-tools" || {
+            echo "::error::failed to install the required Android packages"
+            "$SDKMANAGER" --list | grep -E 'android-36|build-tools;36' || true
+            exit 1
+          }
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # 缺 secret 直接失败：Canary 与 release 必须使用同一把签名，不能静默退化成 debug 签名
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::secret ${name} is not configured; run the Init Signing Keys workflow first"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "${KEYSTORE_BASE64}" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+          # 通过环境变量交给 Gradle；keystore 不落进工作区
+          {
+            echo "LINEAGEGS_KEYSTORE=$RUNNER_TEMP/signing/release.keystore"
+            echo "LINEAGEGS_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "LINEAGEGS_KEY_ALIAS=${KEY_ALIAS}"
+            echo "LINEAGEGS_KEY_PASSWORD=${KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build the signed APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Package APK and KernelSU module
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          mkdir -p dist
+          APK_NAME="LineageGoogleSounds-canary-${VERSION}-${GITHUB_SHA::7}.apk"
+          ZIP_NAME="LineageGoogleSounds-module-canary-${VERSION}-${GITHUB_SHA::7}.zip"
+          cp "$APK" "dist/$APK_NAME"
+          (cd module && zip -qr "$GITHUB_WORKSPACE/dist/$ZIP_NAME" .)
+          unzip -l "dist/$ZIP_NAME" | grep -q 'module.prop'
+          unzip -l "dist/$ZIP_NAME" | grep -q 'system/media/vibration'
+          APK_SHA=$(sha256sum "dist/$APK_NAME" | cut -d' ' -f1)
+          ZIP_SHA=$(sha256sum "dist/$ZIP_NAME" | cut -d' ' -f1)
+          echo "${APK_SHA}  ${APK_NAME}" > "dist/${APK_NAME}.sha256"
+          echo "${ZIP_SHA}  ${ZIP_NAME}" > "dist/${ZIP_NAME}.sha256"
+          {
+            echo "## Canary 构建"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| 模块版本 | \`${VERSION} (${CODE})\` |"
+            echo "| 提交 | [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) |"
+            echo "| 分支 | \`${GITHUB_REF_NAME}\` |"
+            echo "| APK | \`${APK_NAME}\` |"
+            echo "| KernelSU 模块 | \`${ZIP_NAME}\` |"
+            echo "| APK SHA-256 | \`${APK_SHA}\` |"
+            echo "| ZIP SHA-256 | \`${ZIP_SHA}\` |"
+            echo "| 签名 | release keystore |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the canary artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-google-sounds-canary
+          path: |
+            dist/LineageGoogleSounds-canary-*.apk
+            dist/LineageGoogleSounds-canary-*.apk.sha256
+            dist/LineageGoogleSounds-module-canary-*.zip
+            dist/LineageGoogleSounds-module-canary-*.zip.sha256
+          retention-days: 14
