@@ -79,5 +79,6 @@ android {
 }
 
 dependencies {
-    compileOnly(files("../libs/libxposed-api.jar"))
+    // Runtime implementation is provided by LSPosed/libxposed; keep this compile-only.
+    compileOnly("io.github.libxposed:api:102.0.0")
 }
