@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:label="Lineage Google Sounds Haptics"
+        android:supportsRtl="true">
+
+        <meta-data
+            android:name="author"
+            android:value="AxoNex" />
+        <meta-data
+            android:name="author_email"
+            android:value="axonex@163.com" />
+
+        <provider
+            android:name=".HapticsProvider"
+            android:authorities="com.google.android.apps.haptics.provider"
+            android:enabled="true"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+    </application>
+
+</manifest>
