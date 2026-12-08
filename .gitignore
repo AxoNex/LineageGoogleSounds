@@ -14,6 +14,9 @@ dist/
 keystore.properties
 *.keystore
 *.jks
+# Local signing workspace (generated keystore + secrets.txt)
+.work/
+secrets.txt
 
 # IDE
 .idea/

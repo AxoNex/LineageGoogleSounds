@@ -146,6 +146,14 @@ git push origin v2.0
 
 `Init Signing Keys` 的 `generate` 模式需要传入具有 secrets 写权限的 PAT，且该 PAT 会留在 workflow_dispatch 的运行事件里；更安全的做法是在本地生成 keystore 后手动写入 secrets。
 
+Windows 本地生成（不经过 Actions）：
+
+```bat
+scripts\init-signing-keys.cmd --alias axonex --validity 10000
+```
+
+脚本生成 `.work\signing\release.keystore`，并把四个 secret 写入 `.work\signing\secrets.txt`。将值填入仓库 Secrets 后立即删除 `secrets.txt`；`.work/` 已被忽略。可用 `LINEAGEGS_STORE_PASS` 预设口令以跳过交互输入。
+
 ## 作者与许可
 
 作者：AxoNex <axonex@163.com>
