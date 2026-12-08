@@ -82,15 +82,11 @@ echo.
 echo The passphrase is asked twice and never shown.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Write-Host 'Allowed characters: A-Z a-z 0-9 ! @ # $ ^ & * _ - + = ? . / ~ (6 to 64).'"
 echo.
-call :read_pass
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s1=Read-Host -AsSecureString 'Enter the keystore passphrase';$b1=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s1);try{$p1=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b1)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b1)};$s2=Read-Host -AsSecureString 'Repeat the keystore passphrase';$b2=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s2);try{$p2=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2)};if($p1 -ne $p2){Write-Error 'the two passphrases do not match';exit 3};if($p1 -notmatch '^[A-Za-z0-9!@#$^&*_\-+=?./~]{6,64}$'){Write-Error 'passphrase must be 6-64 characters from the allowed set';exit 3};[IO.File]::WriteAllText((Join-Path $env:TEMP 'lineagegs_pass.tmp'),$p1,(New-Object Text.UTF8Encoding($false)))"
 if errorlevel 1 exit /b 1
-set "LINEAGEGS_CONFIRM_VALUE=%LINEAGEGS_STORE_PASS%"
-call :read_confirm
-if errorlevel 1 exit /b 1
-if not "%LINEAGEGS_CONFIRM_VALUE%"=="%LINEAGEGS_STORE_PASS%" (
-    echo [error] the two passphrases do not match
-    exit /b 1
-)
+set "LINEAGEGS_STORE_PASS="
+set /p LINEAGEGS_STORE_PASS=<"%TEMP%\lineagegs_pass.tmp"
+del /q "%TEMP%\lineagegs_pass.tmp" >nul 2>nul
 
 :have_pass
 set "LINEAGEGS_KEY_PASS=%LINEAGEGS_STORE_PASS%"
@@ -128,28 +124,4 @@ echo Next steps:
 echo   1. store the four values from secrets.txt as GitHub Actions secrets
 echo   2. back up release.keystore to a password manager
 echo   3. delete secrets.txt
-exit /b 0
-
-rem ---------------------------------------------------------------------------
-rem :read_pass    hidden prompt, validates the charset, sets LINEAGEGS_STORE_PASS
-rem :read_confirm hidden prompt, compares the value with LINEAGEGS_CONFIRM_VALUE
-rem ---------------------------------------------------------------------------
-:read_pass
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=Read-Host -AsSecureString 'Enter the keystore passphrase';$b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s);try{$p=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)};if($p -notmatch '^[A-Za-z0-9!@#$^&*_\-+=?./~]{6,64}$'){Write-Error 'passphrase must be 6-64 characters from the allowed set';exit 3};[IO.File]::WriteAllText((Join-Path $env:TEMP 'lineagegs_pass.tmp'),$p,(New-Object Text.UTF8Encoding($false)))"
-if errorlevel 1 exit /b 1
-set "LINEAGEGS_STORE_PASS="
-set /p LINEAGEGS_STORE_PASS=<"%TEMP%\lineagegs_pass.tmp"
-del /q "%TEMP%\lineagegs_pass.tmp" >nul 2>nul
-exit /b 0
-
-:read_confirm
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=Read-Host -AsSecureString 'Repeat the keystore passphrase';$b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s);try{$p=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)};[IO.File]::WriteAllText((Join-Path $env:TEMP 'lineagegs_confirm.tmp'),$p,(New-Object Text.UTF8Encoding($false)))"
-if errorlevel 1 exit /b 1
-set "LINEAGEGS_CONFIRM_TMP="
-set /p LINEAGEGS_CONFIRM_TMP=<"%TEMP%\lineagegs_confirm.tmp"
-del /q "%TEMP%\lineagegs_confirm.tmp" >nul 2>nul
-if not "%LINEAGEGS_CONFIRM_TMP%"=="%LINEAGEGS_CONFIRM_VALUE%" (
-    echo [error] the two passphrases do not match
-    exit /b 1
-)
 exit /b 0
