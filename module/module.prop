@@ -1,6 +1,6 @@
 id=lineageos-google-sounds-haptics
 name=LineageOS Google Sounds Haptics
-version=v2.0
-versionCode=9
+version=v1.0.0
+versionCode=1
 author=AxoNex
 description=Google Sounds ringtone picker and per-ringtone vibration for incoming calls on LineageOS 24.
